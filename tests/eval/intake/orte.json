@@ -71,7 +71,7 @@
       "art": "negativ",
       "text": "Mein Mann ist gestorben. Früher haben wir sonntags zusammen gegessen, jetzt essen wir Kinder allein. Was muss ich erledigen?",
       "lebenslagen": ["todesfall"],
-      "fakten": {},
+      "fakten": {"todesfall.beziehung": "ehepartner"},
       "orte": {},
       "notiz": "'essen' ist hier ein Verb, keine Gemeinde: kein Ort und keine Rückfrage."
     },
@@ -97,11 +97,11 @@
     {
       "id": "orte-11",
       "art": "klar",
-      "text": "Wir kaufen ein gebrauchtes Haus in Landshut, wohnen aber noch in Stuttgart.",
+      "text": "Wir kaufen in Landshut ein gebrauchtes Haus zum Vermieten, wir selbst bleiben in Stuttgart wohnen.",
       "lebenslagen": ["wohneigentum"],
-      "fakten": {"wohnen.vorhaben": "kauf_bestand"},
+      "fakten": {"wohnen.vorhaben": "kauf_bestand", "wohnen.selbst_genutzt": "nein"},
       "orte": {"wohnen.ort_immobilie": "Landshut", "wohnort": "Stuttgart"},
-      "notiz": "Ort der Immobilie und Wohnort sind verschiedene Rollen."
+      "notiz": "Ort der Immobilie und Wohnort sind verschiedene Rollen. Kein Umzug: 'wohnen aber noch in …' wäre zweideutig (der neue Wohnort könnte die Immobilie sein)."
     },
     {
       "id": "orte-12",

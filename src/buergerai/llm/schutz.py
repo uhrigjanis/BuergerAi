@@ -23,9 +23,10 @@ import threading
 import time
 from collections import OrderedDict, deque
 from datetime import date
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Protocol
 
-from .basis import LLM, LLMKostendeckel, log
+from .basis import LLM, LLMKonfigurationsfehler, LLMKostendeckel, log
+from .zaehler import FirestoreDeckel
 
 MAX_TOKENS = {"router": 600, "extraktion": 1500, "formulierung": 3000}
 
@@ -83,6 +84,10 @@ class RateLimit:
 
 
 # ------------------------------------------------------------------ Deckel und Cache
+class Deckel(Protocol):
+    def belasten(self) -> None: ...
+
+
 class Aufrufdeckel:
     """Höchstens ``pro_tag`` und ``pro_monat`` Modellaufrufe; danach bis zum nächsten Zeitraum aus."""
 
@@ -107,7 +112,7 @@ class Aufrufdeckel:
 class GeschuetztesLLM:
     """Gleiche Schnittstelle wie ``LLM``: erst Cache, dann Deckel, dann das Modell."""
 
-    def __init__(self, llm: LLM, deckel: Aufrufdeckel, cache_sekunden: float = 600, cache_max: int = 256,
+    def __init__(self, llm: LLM, deckel: Deckel, cache_sekunden: float = 600, cache_max: int = 256,
                  uhr: Callable[[], float] = time.monotonic):
         self.llm, self.deckel, self.name = llm, deckel, llm.name
         self.cache_sekunden, self.cache_max, self.uhr = cache_sekunden, cache_max, uhr
@@ -159,8 +164,12 @@ def schuetzen(llm: LLM, env: Optional[Mapping[str, str]] = None) -> Geschuetztes
     from .konfiguration import _zahl, umgebung
 
     env = umgebung() if env is None else env
-    deckel = Aufrufdeckel(int(_zahl(env, "BUERGERAI_LLM_MAX_AUFRUFE_TAG", STANDARD_DECKEL_TAG, int)),
-                          int(_zahl(env, "BUERGERAI_LLM_MAX_AUFRUFE_MONAT", STANDARD_DECKEL_MONAT, int)))
+    tag = int(_zahl(env, "BUERGERAI_LLM_MAX_AUFRUFE_TAG", STANDARD_DECKEL_TAG, int))
+    monat = int(_zahl(env, "BUERGERAI_LLM_MAX_AUFRUFE_MONAT", STANDARD_DECKEL_MONAT, int))
+    pfad = env.get("BUERGERAI_LLM_DECKEL_DOKUMENT", "").strip()
+    if not pfad and env.get("BUERGERAI_BETRIEB", "").strip() == "1":
+        raise LLMKonfigurationsfehler("Im Betrieb ist BUERGERAI_LLM_DECKEL_DOKUMENT erforderlich")
+    deckel = FirestoreDeckel(pfad, tag, monat) if pfad else Aufrufdeckel(tag, monat)
     return GeschuetztesLLM(llm, deckel)
 
 

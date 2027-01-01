@@ -15,6 +15,7 @@ keywords = ["buergerai", "sozialleistungen", "deutschland", "behoerden"]
 dependencies = []
 
 [project.optional-dependencies]
+llm = ["google-cloud-firestore>=2.16,<3"]
 dev = ["pytest>=7.0", "pyflakes>=3.0"]
 
 [project.scripts]

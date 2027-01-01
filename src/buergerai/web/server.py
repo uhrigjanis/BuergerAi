@@ -7,6 +7,7 @@ gespeichert oder protokolliert.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import sys
 import threading
@@ -45,7 +46,26 @@ SICHERHEIT = {
 }
 
 
-def handler_fuer(kb: Wissensbasis, llm: Any = None, rate_limit: Optional[RateLimit] = None
+def _adresse(direkt: str, weitergeleitet: str, hops: int) -> str:
+    """Nur bei fest konfigurierter Proxy-Kette von rechts zählen (ADR 0009)."""
+    if hops <= 0:
+        return direkt
+    teile = weitergeleitet.split(",")
+    if len(teile) < hops:
+        return direkt
+    try:
+        adresse = ipaddress.ip_address(teile[-hops].strip())
+    except ValueError:
+        return direkt
+    if isinstance(adresse, ipaddress.IPv6Address):
+        if adresse.scope_id:
+            return direkt
+        adresse = adresse.ipv4_mapped or adresse
+    return str(adresse)
+
+
+def handler_fuer(kb: Wissensbasis, llm: Any = None, rate_limit: Optional[RateLimit] = None,
+                 proxy_hops: int = 0
                  ) -> type[BaseHTTPRequestHandler]:
     rate_limit = rate_limit or RateLimit()
     post_routen: dict[str, Callable[[Wissensbasis, Any], Any]] = {
@@ -108,8 +128,9 @@ def handler_fuer(kb: Wissensbasis, llm: Any = None, rate_limit: Optional[RateLim
             pfad = urlparse(self.path).path
             try:
                 # Vor dem Lesen des Bodys; die IP bleibt nur im Speicher des Rate-Limits
+                kette = ",".join(self.headers.get_all("X-Forwarded-For", [])) if proxy_hops else ""
                 gesperrt = (llm is not None and pfad in post_routen and pfad in LLM_ROUTEN
-                            and not rate_limit.erlaubt(self.client_address[0]))
+                            and not rate_limit.erlaubt(_adresse(self.client_address[0], kette, proxy_hops)))
                 if gesperrt and pfad in FREITEXT_ROUTEN:
                     raise api.ApiFehler(429, HINWEIS_RATE_LIMIT)
                 daten = self._body()
@@ -149,25 +170,32 @@ def handler_fuer(kb: Wissensbasis, llm: Any = None, rate_limit: Optional[RateLim
 
 
 def erstellen(kb: Wissensbasis, host: str = "127.0.0.1", port: int = 8000, llm: Any = None,
-              rate_limit: Optional[RateLimit] = None) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), handler_fuer(kb, llm, rate_limit))
+              rate_limit: Optional[RateLimit] = None, proxy_hops: int = 0) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), handler_fuer(kb, llm, rate_limit, proxy_hops))
     server.daemon_threads = True
     return server
 
 
 def starten(kb: Wissensbasis, host: str = "127.0.0.1", port: int = 8000, oeffnen: bool = False) -> int:
     from ..llm import LLMKonfigurationsfehler, llm_aus_umgebung
+    from ..llm.konfiguration import umgebung
     from ..llm.schutz import schuetzen
 
+    proxy_hops = 0
     llm = llm_aus_umgebung()
     if llm is not None:
         try:
-            llm = schuetzen(llm)  # Aufrufdeckel und Cache (#82)
+            env = umgebung()
+            hops = env.get("BUERGERAI_PROXY_HOPS", "0").strip()
+            if not hops.isdecimal() or len(hops) > 3:
+                raise LLMKonfigurationsfehler("BUERGERAI_PROXY_HOPS: nichtnegative Zahl erwartet")
+            proxy_hops = int(hops)
+            llm = schuetzen(llm, env)
         except LLMKonfigurationsfehler as exc:
             print(f"Freitext-Eingabe aus: {exc}", file=sys.stderr)
             llm = None
     try:
-        server = erstellen(kb, host, port, llm)
+        server = erstellen(kb, host, port, llm, proxy_hops=proxy_hops)
     except OSError as exc:
         print(f"Fehler: Port {port} ist nicht verfügbar ({exc.strerror}). Anderen Port wählen: --port 8001", file=sys.stderr)
         return 2
